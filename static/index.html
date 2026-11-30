@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Application Copilot</title>
+<style>
+:root{
+  --bg:#f6f7fb; --card:#ffffff; --text:#1d2433; --muted:#6b7487; --line:#e3e6ee;
+  --accent:#4f46e5; --accent-soft:#eef0ff; --good:#16a34a; --warn:#d97706; --bad:#dc2626;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0f1220; --card:#181c2e; --text:#e8eaf3; --muted:#9aa3b8; --line:#2a2f45;
+         --accent:#818cf8; --accent-soft:#232848; }
+}
+*{ box-sizing:border-box; }
+body{ margin:0; background:var(--bg); color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.5; }
+.wrap{ max-width:980px; margin:0 auto; padding:28px 20px 60px; }
+h1{ margin:0 0 4px; font-size:26px; }
+h2{ margin:0 0 6px; font-size:20px; }
+h3{ margin:22px 0 4px; font-size:16px; }
+.muted{ color:var(--muted); } .small{ font-size:13px; }
+.hidden{ display:none !important; }
+
+/* stepper */
+.stepper{ display:flex; gap:8px; margin:20px 0 24px; }
+.step{ flex:1; padding:8px 10px; border-radius:10px; background:var(--card); border:1px solid var(--line);
+  font-size:13px; color:var(--muted); text-align:center; }
+.step.active{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); font-weight:600; }
+.step.done{ color:var(--good); }
+
+.card{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+.grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+@media (max-width:760px){ .grid{ grid-template-columns:1fr; } .stepper{ flex-wrap:wrap; } }
+
+/* upload */
+.drop{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  border:2px dashed var(--line); border-radius:12px; padding:26px 12px; cursor:pointer; text-align:center;
+  transition:.15s; margin:10px 0 12px; }
+.drop:hover,.drop.over{ border-color:var(--accent); background:var(--accent-soft); }
+.drop .icon{ font-size:26px; }
+.drop input{ display:none; }
+.fname{ font-size:13px; color:var(--good); min-height:18px; font-weight:600; }
+textarea,input[type=text]{ width:100%; border:1px solid var(--line); border-radius:10px; padding:10px;
+  background:var(--bg); color:var(--text); font:inherit; font-size:14px; resize:vertical; }
+textarea:focus,input[type=text]:focus{ outline:2px solid var(--accent); border-color:transparent; }
+
+/* buttons */
+button{ font:inherit; cursor:pointer; border-radius:10px; padding:10px 18px; border:1px solid var(--line);
+  background:var(--card); color:var(--text); }
+button.primary{ background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+button:hover{ filter:brightness(.96); }
+.actions{ display:flex; justify-content:flex-end; gap:10px; margin-top:18px; flex-wrap:wrap; }
+.copy{ padding:4px 10px; font-size:12px; }
+
+/* fit view */
+.fit-top{ display:flex; gap:22px; align-items:center; flex-wrap:wrap; }
+.ring{ position:relative; width:130px; height:130px; flex:none; }
+.ring svg{ transform:rotate(-90deg); }
+.ring circle{ fill:none; stroke-width:10; }
+.ring .bg{ stroke:var(--line); }
+.ring .fg{ stroke-linecap:round; transition:stroke-dashoffset .8s ease; }
+.ring-num{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  font-size:32px; font-weight:700; }
+.bar{ margin:12px 0; }
+.bar-head{ display:flex; justify-content:space-between; font-size:14px; font-weight:600; }
+.track{ height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:5px 0 3px; }
+.fill{ height:100%; border-radius:99px; }
+.chips{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.chip{ padding:6px 14px; border-radius:99px; font-size:14px; background:var(--bg); }
+.chip.sel{ background:var(--accent); border-color:var(--accent); color:#fff; }
+
+/* final view */
+.panel-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+.banner{ padding:12px 14px; border-radius:10px; margin-bottom:16px; font-size:14px;
+  background:color-mix(in srgb, var(--warn) 15%, transparent); border:1px solid var(--warn); }
+details{ margin-top:16px; } summary{ cursor:pointer; color:var(--muted); font-size:14px; }
+details ul{ margin:8px 0 0; padding-left:20px; font-size:14px; }
+
+/* error + loading */
+.error{ background:color-mix(in srgb, var(--bad) 14%, transparent); border:1px solid var(--bad);
+  padding:12px 14px; border-radius:10px; margin-bottom:16px; font-size:14px; }
+.loading{ position:fixed; inset:0; background:rgba(10,12,25,.55); display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:16px; z-index:10; color:#fff; }
+.spinner{ width:46px; height:46px; border:5px solid rgba(255,255,255,.3); border-top-color:#fff;
+  border-radius:50%; animation:spin 0.9s linear infinite; }
+@keyframes spin{ to{ transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Job Application Copilot</h1>
+  <div class="muted">Upload your resume and a job description. It scores your fit, tailors your resume without making things up, and drafts a cover letter.</div>
+
+  <div class="stepper">
+    <div class="step active">1. Upload</div>
+    <div class="step">2. Fit review</div>
+    <div class="step">3. Review results</div>
+    <div class="step">4. Done</div>
+  </div>
+
+  <div id="error" class="error hidden"></div>
+
+  <!-- ============ VIEW 1: UPLOAD ============ -->
+  <section id="view-upload">
+    <div class="grid">
+      <div class="card">
+        <h2>Your resume</h2>
+        <label class="drop" id="drop-resume">
+          <span class="icon">📄</span>
+          <span><b>Click to upload</b> or drag a file here</span>
+          <span class="muted small">PDF or TXT</span>
+          <input type="file" id="resume-file" accept=".pdf,.txt">
+        </label>
+        <div class="fname" id="resume-name"></div>
+        <textarea id="resume-text" rows="6" placeholder="...or paste your resume text here"></textarea>
+      </div>
+      <div class="card">
+        <h2>Job description</h2>
+        <label class="drop" id="drop-jd">
+          <span class="icon">💼</span>
+          <span><b>Click to upload</b> or drag a file here</span>
+          <span class="muted small">PDF or TXT</span>
+          <input type="file" id="jd-file" accept=".pdf,.txt">
+        </label>
+        <div class="fname" id="jd-name"></div>
+        <textarea id="jd-text" rows="6" placeholder="...or paste the job description here"></textarea>
+      </div>
+    </div>
+    <div class="actions"><button class="primary" id="btn-analyze">Analyze my fit</button></div>
+  </section>
+
+  <!-- ============ VIEW 2: FIT REVIEW (human checkpoint 1) ============ -->
+  <section id="view-fit" class="hidden">
+    <div class="card">
+      <div class="fit-top">
+        <div class="ring">
+          <svg width="130" height="130" viewBox="0 0 130 130">
+            <circle class="bg" cx="65" cy="65" r="52"></circle>
+            <circle class="fg" id="ring-fg" cx="65" cy="65" r="52"></circle>
+          </svg>
+          <div class="ring-num" id="ring-num">0</div>
+        </div>
+        <div>
+          <h2>Fit score</h2>
+          <div class="muted" id="fit-msg"></div>
+        </div>
+      </div>
+
+      <div id="bars"></div>
+
+      <h3>Gaps found</h3>
+      <div class="muted small">Tap the ones you REALLY have. The AI will only use skills you select here, nothing else.</div>
+      <div class="chips" id="chips"></div>
+
+      <div class="actions">
+        <button id="btn-stop">Stop here</button>
+        <button class="primary" id="btn-continue">Continue and tailor my resume</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ VIEW 3: FINAL REVIEW (human checkpoint 2) ============ -->
+  <section id="view-final" class="hidden">
+    <div id="critic-warn" class="banner hidden"></div>
+    <div class="grid">
+      <div class="card">
+        <div class="panel-head"><h2>Tailored resume</h2><button class="copy" data-copy="final-resume">Copy</button></div>
+        <textarea id="final-resume" rows="22"></textarea>
+      </div>
+      <div class="card">
+        <div class="panel-head"><h2>Cover letter</h2><button class="copy" data-copy="final-letter">Copy</button></div>
+        <textarea id="final-letter" rows="22"></textarea>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <b>Want changes?</b>
+      <div class="muted small" style="margin:4px 0 8px">You can edit the text above directly for small tweaks. For bigger changes, tell the AI here.</div>
+      <input type="text" id="feedback" placeholder="e.g. make the summary shorter, put projects first">
+      <div class="actions">
+        <button id="btn-revise">Request changes</button>
+        <button class="primary" id="btn-approve">Approve</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ VIEW 4: DONE ============ -->
+  <section id="view-done" class="hidden">
+    <div id="done-stopped" class="card hidden">
+      <h2>Stopped at fit review</h2>
+      <div class="muted">Nothing was tailored. Fit score was <b id="stopped-score"></b>/100.</div>
+    </div>
+    <div id="done-ok" class="hidden">
+      <div class="grid">
+        <div class="card">
+          <div class="panel-head"><h2>Final resume</h2>
+            <span><button class="copy" data-copy="done-resume">Copy</button>
+            <button class="copy" id="dl-resume">Download</button></span></div>
+          <textarea id="done-resume" rows="20"></textarea>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h2>Final cover letter</h2>
+            <span><button class="copy" data-copy="done-letter">Copy</button>
+            <button class="copy" id="dl-letter">Download</button></span></div>
+          <textarea id="done-letter" rows="20"></textarea>
+        </div>
+      </div>
+    </div>
+    <details class="card" style="margin-top:16px" id="issues-box">
+      <summary>Made-up claims the critic caught along the way</summary>
+      <ul id="issues"></ul>
+    </details>
+    <details class="card" style="margin-top:12px">
+      <summary>Run log</summary>
+      <ul id="logs"></ul>
+    </details>
+    <div class="actions"><button class="primary" onclick="location.reload()">Start over</button></div>
+  </section>
+</div>
+
+<!-- loading overlay -->
+<div id="loading" class="loading hidden">
+  <div class="spinner"></div>
+  <div id="loading-text"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let threadId = null;       // which graph run we are in (the server keeps the paused state)
+let selected = new Set();  // gaps the user confirmed
+let edits = null;          // text the user edited before approving
+let loadingTimer = null;
+
+/* ---------- small UI helpers ---------- */
+function show(view, step) {
+  ["upload", "fit", "final", "done"].forEach(v =>
+    $("view-" + v).classList.toggle("hidden", v !== view));
+  document.querySelectorAll(".step").forEach((el, i) => {
+    el.classList.toggle("active", i === step);
+    el.classList.toggle("done", i < step);
+  });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function setLoading(on, messages = []) {
+  $("loading").classList.toggle("hidden", !on);
+  clearInterval(loadingTimer);
+  if (on) {
+    let i = 0;
+    $("loading-text").textContent = messages[0] || "Working...";
+    loadingTimer = setInterval(() => {
+      i = (i + 1) % messages.length;
+      $("loading-text").textContent = messages[i];
+    }, 2500);
+  }
+}
+
+const showError = msg => { $("error").textContent = msg; $("error").classList.remove("hidden"); };
+const clearError = () => $("error").classList.add("hidden");
+const colorFor = s => s >= 70 ? "var(--good)" : s >= 40 ? "var(--warn)" : "var(--bad)";
+
+/* ---------- talking to the server ---------- */
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Something went wrong");
+  return data;
+}
+
+async function run(task, messages) {
+  clearError();
+  setLoading(true, messages);
+  try { render(await task()); }
+  catch (e) { showError(e.message); }
+  finally { setLoading(false); }
+}
+
+function sendAnswer(answer, messages) {
+  run(() => api("/api/resume", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thread_id: threadId, answer }),
+  }), messages);
+}
+
+/* ---------- decide which screen to show ---------- */
+function render(res) {
+  threadId = res.thread_id;
+  if (res.status === "paused") {
+    res.payload.stage === "fit_review" ? renderFit(res.payload) : renderFinal(res.payload);
+  } else {
+    renderDone(res.result);
+  }
+}
+
+/* ---------- screen 2: fit review ---------- */
+function renderFit(p) {
+  selected = new Set();
+  const score = p.fit_score;
+
+  const C = 2 * Math.PI * 52;
+  const ring = $("ring-fg");
+  ring.style.strokeDasharray = C;
+  ring.style.strokeDashoffset = C;
+  ring.style.stroke = colorFor(score);
+  requestAnimationFrame(() => { ring.style.strokeDashoffset = C * (1 - score / 100); });
+  $("ring-num").textContent = score;
+
+  $("fit-msg").textContent =
+    score >= 70 ? "Strong fit. Worth applying." :
+    score >= 40 ? "Decent fit, but there are gaps to cover." :
+                  "Low fit. Think about whether this role is worth the effort.";
+
+  const labels = { skills: "Skills", experience: "Experience", keywords: "Keywords" };
+  $("bars").innerHTML = p.match_results.map(r => `
+    <div class="bar">
+      <div class="bar-head"><span>${esc(labels[r.type] || r.type)}</span><span>${r.score}/100</span></div>
+      <div class="track"><div class="fill" style="width:${r.score}%;background:${colorFor(r.score)}"></div></div>
+      <div class="muted small">${esc(r.notes)}</div>
+    </div>`).join("");
+
+  const chips = $("chips");
+  chips.innerHTML = "";
+  if (!p.gaps.length) chips.innerHTML = '<span class="muted">No gaps found.</span>';
+  p.gaps.forEach(g => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = g;
+    b.onclick = () => {
+      selected.has(g) ? selected.delete(g) : selected.add(g);
+      b.classList.toggle("sel", selected.has(g));
+    };
+    chips.appendChild(b);
+  });
+  show("fit", 1);
+}
+
+/* ---------- screen 3: final review ---------- */
+function renderFinal(p) {
+  $("final-resume").value = p.tailored_resume;
+  $("final-letter").value = p.cover_letter;
+  $("feedback").value = "";
+  const warn = $("critic-warn");
+  if (!p.critic_approved) {
+    warn.textContent = "The checker still had concerns about made-up details: " + p.remaining_issues + ". Please read carefully.";
+    warn.classList.remove("hidden");
+  } else {
+    warn.classList.add("hidden");
+  }
+  show("final", 2);
+}
+
+/* ---------- screen 4: done ---------- */
+function renderDone(r) {
+  const stopped = r.stopped;
+  $("done-stopped").classList.toggle("hidden", !stopped);
+  $("done-ok").classList.toggle("hidden", stopped);
+  $("stopped-score").textContent = r.fit_score;
+  $("done-resume").value = edits ? edits.resume : r.tailored_resume;
+  $("done-letter").value = edits ? edits.letter : r.cover_letter;
+  $("issues-box").classList.toggle("hidden", !r.critic_issues.length);
+  $("issues").innerHTML = r.critic_issues.map(i => `<li>${esc(i)}</li>`).join("");
+  $("logs").innerHTML = r.logs.map(l => `<li>${esc(l)}</li>`).join("");
+  show("done", 3);
+}
+
+/* ---------- button wiring ---------- */
+$("btn-analyze").onclick = () => {
+  const rf = $("resume-file").files[0], jf = $("jd-file").files[0];
+  const rt = $("resume-text").value, jt = $("jd-text").value;
+  if ((!rf && !rt.trim()) || (!jf && !jt.trim())) {
+    return showError("Add both a resume and a job description (upload or paste).");
+  }
+  const fd = new FormData();
+  if (rf) fd.append("resume_file", rf);
+  if (jf) fd.append("jd_file", jf);
+  fd.append("resume_text", rt);
+  fd.append("jd_text", jt);
+  run(() => api("/api/start", { method: "POST", body: fd }),
+      ["Reading your resume...", "Reading the job description...", "Matching skills and keywords..."]);
+};
+
+$("btn-continue").onclick = () => sendAnswer(
+  { action: "continue", confirmed_skills: [...selected] },
+  ["Tailoring your resume...", "Checking for made-up claims...", "Writing the cover letter..."]);
+
+$("btn-stop").onclick = () => sendAnswer({ action: "stop" }, ["Stopping..."]);
+
+$("btn-approve").onclick = () => {
+  edits = { resume: $("final-resume").value, letter: $("final-letter").value };
+  sendAnswer({ action: "approve" }, ["Finishing up..."]);
+};
+
+$("btn-revise").onclick = () => {
+  const fb = $("feedback").value.trim();
+  if (!fb) return showError("Write what you want changed first.");
+  clearError();
+  sendAnswer({ action: "revise", feedback: fb },
+    ["Rewriting with your feedback...", "Checking again...", "Updating the cover letter..."]);
+};
+
+/* ---------- drag & drop + file name display ---------- */
+function setupDrop(zoneId, inputId, nameId) {
+  const zone = $(zoneId), input = $(inputId);
+  const showName = () => { $(nameId).textContent = input.files[0] ? "Selected: " + input.files[0].name : ""; };
+  input.onchange = showName;
+  ["dragenter", "dragover"].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.remove("over"); }));
+  zone.addEventListener("drop", e => { input.files = e.dataTransfer.files; showName(); });
+}
+setupDrop("drop-resume", "resume-file", "resume-name");
+setupDrop("drop-jd", "jd-file", "jd-name");
+
+/* ---------- copy + download ---------- */
+document.querySelectorAll("[data-copy]").forEach(btn => {
+  btn.onclick = async () => {
+    await navigator.clipboard.writeText($(btn.dataset.copy).value);
+    const old = btn.textContent; btn.textContent = "Copied!";
+    setTimeout(() => btn.textContent = old, 1200);
+  };
+});
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+$("dl-resume").onclick = () => download("tailored_resume.txt", $("done-resume").value);
+$("dl-letter").onclick = () => download("cover_letter.txt", $("done-letter").value);
+</script>
+</body>
+</html>

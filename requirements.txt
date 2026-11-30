@@ -1,0 +1,11 @@
+langgraph>=0.3
+langchain-core
+langchain-groq
+langchain-openai
+python-dotenv
+streamlit
+pypdf
+pydantic
+fastapi 
+uvicorn 
+python-multipart
